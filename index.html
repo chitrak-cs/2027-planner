@@ -435,13 +435,19 @@ const WORDS=[['📞',/call|phone|ring/i],['✉️',/mail|letter|send|reply|write
 /* ---------- Money ---------- */
 const COST=[['food',/lunch|dinner|breakfast|coffee|tea|grocer|food|bread|pizza|restaurant|snack|market|fruit|bakery|beer|wine/i],['transport',/bus|train|taxi|uber|fuel|petrol|gas station|metro|ticket to|parking|flight|bike/i],['home',/rent|electric|water bill|internet|phone|furniture|paint|plant|repair|clean|lamp/i],['health',/pharmacy|doctor|dentist|gym|medicine|vitamin|swim/i],['shopping',/shirt|shoes|clothes|jacket|amazon|gift|headphones|book/i],['fun',/cinema|movie|concert|game|museum|music|netflix|spotify|party|theatre/i]];
 /* Guess which kind a cost is from its words. `fallback` is used when nothing fits. */
+/* Which kind a cost is, from the surest sign to the weakest: the same text before (your latest choice wins, so a
+   correction is remembered), the name of a kind, the word list, then the past cost that shares the most words.
+   "Other" is not learned from shared words: it mostly means that the planner did not know. */
+const COMMON=new Set(['the','and','for','with','from','new']),wordsOf=s=>new Set((s.toLowerCase().match(/[\p{L}\p{M}]{3,}/gu)||[]).filter(w=>!COMMON.has(w)));
 function guessKind(text,fallback){
-  const ids=S.meta.kinds.map(k=>k.id),t=text.toLowerCase();
+  const ids=S.meta.kinds.map(k=>k.id),t=text.toLowerCase(),same=s=>s.toLowerCase().replace(/\s+/g,' ').trim();
+  const past=allCosts().filter(c=>ids.includes(c.k)).sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:0);/* newest day first */
+  const day=past.find(c=>same(c.n)===same(text))?.d;if(day)return past.findLast(c=>c.d===day&&same(c.n)===same(text)).k;
   const named=S.meta.kinds.find(k=>t.includes(k.n.toLowerCase()));if(named)return named.id;
-  /* TODO(human): before the word list, learn from your own past costs (see the message in the chat).
-     Until then this falls through to the fixed word list, and everything works. */
-  const hit=COST.find(([id,re])=>ids.includes(id)&&re.test(text));
-  return hit?hit[0]:fallback||(ids.includes('other')?'other':ids[ids.length-1])}
+  const hit=COST.find(([id,re])=>ids.includes(id)&&re.test(text));if(hit)return hit[0];
+  const words=wordsOf(text);let best=null,most=0;
+  for(const c of past){if(c.k==='other')continue;const n=[...wordsOf(c.n)].filter(w=>words.has(w)).length;if(n>most){most=n;best=c.k}}
+  return best||fallback||(ids.includes('other')?'other':ids[ids.length-1])}
 const allCosts=()=>Object.values(S.m).flatMap(m=>m.costs);/* every cost so far: {id, d:date, a:amount, n:text, k:kind id} */
 function parseCost(s){const m=s.match(/(?:^|[^\d])(\d+(?:[.,]\d{1,2})?)(?!\d)/);if(!m)return null;const a=parseFloat(m[1].replace(',','.')),n=s.replace(m[1],'').replace(S.meta.cur,'').replace(/\s+/g,' ').trim();return a>0?{a,n:cap(n)||'Cost'}:null}
 function addCost(d,a,n,k){const ym=d.slice(0,7);mon(ym).costs.push({id:uid(),d,a,n,k:k||guessKind(n)});touch('m_'+ym)}
